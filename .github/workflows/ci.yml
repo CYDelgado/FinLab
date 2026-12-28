@@ -1,0 +1,75 @@
+name: FinLab CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: finlab-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check public repository hygiene
+        run: |
+          python scripts/check_repository_hygiene.py
+          python scripts/test_repository_hygiene.py
+      - name: Install PDF geometry tool
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Independent SQL and geometry verification
+        run: |
+          python scripts/check_ledger_schema.py
+          python scripts/check_transfer_schema.py
+          python scripts/check_finance_schema.py
+          python scripts/check_merchant_rules.py
+          python scripts/check_category_catalog.py
+          python scripts/check_activobank_geometry.py
+
+  backend:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore locked dependencies
+        run: dotnet restore FinLab.sln --locked-mode
+      - name: Build
+        run: dotnet build FinLab.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test FinLab.sln --configuration Release --no-build --no-restore
+      - name: Report vulnerable dependencies
+        run: dotnet list FinLab.sln package --vulnerable --include-transitive
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/finlab-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/finlab-web/package-lock.json
+      - run: npm ci
+      - run: npm run test:review-actions
+      - run: npm run test:category-review
+      - run: npm run test:category-catalog
+      - run: npm run build
+      - name: Audit high and critical vulnerabilities
+        run: npm audit --audit-level=high
