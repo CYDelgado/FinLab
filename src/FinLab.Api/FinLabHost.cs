@@ -31,6 +31,7 @@ public static class FinLabHost
         builder.Services.AddSingleton<ReviewSession>();
         builder.Services.AddSingleton<TransferStore>();
         builder.Services.AddSingleton<FinanceStore>();
+        builder.Services.AddSingleton<PlanningStore>();
         builder.Services.AddSingleton<InvoiceStore>();
         builder.Services.AddSingleton<LocalOllama>();
         builder.Services.AddSingleton<ConfigurableStatementParser>();
@@ -77,6 +78,7 @@ public static class FinLabHost
         LedgerEndpoints.Map(app, gate);
         TransferEndpoints.Map(app, gate);
         FinanceEndpoints.Map(app, gate);
+        PlanningEndpoints.Map(app, gate);
         InvoiceEndpoints.Map(app, gate);
         app.Lifetime.ApplicationStopped.Register(lease.Dispose);
         return app;

@@ -121,6 +121,28 @@ public sealed class FinanceTests
         Assert.Null(s.Invoices.List().Invoices.Single(v=>v.Id==payment).ImportId);
     }
     [Fact]
+    public void AnnualCashFlowsCoverageAndBudgetsUseReviewedExternalMovementsOnly()
+    {
+        using var s=new Sandbox();s.All();s.ConfirmAll();
+        var planning=new PlanningStore(s.Ledger);
+        var report=planning.Year(2025);
+        Assert.Equal(12,report.Months.Count);Assert.Equal("3400",report.OutflowMinor);Assert.Equal("8900",report.InflowMinor);
+        Assert.Equal("5500",report.NetMinor);Assert.Equal(4,report.Coverage.Count);
+        Assert.All(report.Coverage,a=>{Assert.Equal(30,a.CoveredDays);Assert.Equal(365,a.DaysInYear);});
+        Assert.Equal("0",report.Months[0].OutflowMinor);Assert.Empty(report.Recurring);
+        Assert.Throws<InspectionException>(()=>planning.Year(2200));
+        var grocery=s.Finance.Overview("2025-04").Movements.Single(m=>m.AmountMinor==-1800);
+        s.Finance.Categorize(new(Key(grocery),"groceries"));
+        planning.SetBudget(new("2025-04","groceries","1500"));
+        var line=Assert.Single(planning.Budgets("2025-04"));Assert.Equal("1800",line.ActualMinor);Assert.Equal("-300",line.RemainingMinor);
+        Assert.Equal("1800",planning.Year(2025).Categories.Single(c=>c.Id=="groceries").Minor);
+        Assert.Throws<InspectionException>(()=>planning.SetBudget(new("2025-04","salary","1000")));
+        Assert.Throws<InspectionException>(()=>planning.SetBudget(new("2025-04","groceries","0")));
+        Assert.Empty(planning.Budgets("2025-05"));
+        var reopened=new PlanningStore(new LedgerStore(s.Db));Assert.Single(reopened.Budgets("2025-04"));
+        Assert.True(reopened.DeleteBudget("2025-04","groceries"));Assert.Empty(reopened.Budgets("2025-04"));
+    }
+    [Fact]
     public void UpgradePriorSchemaPreservesLinkedTransferAndOldSourceSignature()
     {
         using var s=new Sandbox();s.Novo();s.ConfirmAll();

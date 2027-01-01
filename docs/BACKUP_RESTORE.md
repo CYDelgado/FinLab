@@ -21,4 +21,5 @@ dotnet run --project src/FinLab.Api
 
 Verify accounts, statement balances, totals, categories, links and invoice records before adopting the restored copy. Your original database and backup remain untouched. Remove `FINLAB_DATA_DIRECTORY` from the shell to return to the default location, or set it to the original path. Never point an older version at a migrated database; restore a compatible snapshot instead.
 
-Current schema version 1 adopts the pre-versioned v0.2.6 layout transactionally, including the previous Novo Banco-only account migration. Unknown newer versions are refused. User data is not reclassified or re-imported during migration.
+Schema version 1 adopts the pre-versioned v0.2.6 layout transactionally, including the previous Novo Banco-only account migration. Unknown newer versions are refused. User data is not reclassified or re-imported during migration.
+Ledger schema version 2 adds monthly category budgets; history remains at version 1.

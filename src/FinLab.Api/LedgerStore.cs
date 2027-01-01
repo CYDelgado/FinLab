@@ -23,7 +23,7 @@ public sealed record LedgerAccountDetail(LedgerAccountSummary Account,IReadOnlyL
 public sealed class LedgerStore
 {
     public const int PageSize=100;
-    public const int DatabaseSchemaVersion=1;
+    public const int DatabaseSchemaVersion=2;
     private readonly string _connectionString;
     public const string Schema="""
         CREATE TABLE IF NOT EXISTS ledger_accounts(
@@ -194,6 +194,7 @@ public sealed class LedgerStore
             MigrateAccounts(conn);
             DatabaseVersion.Apply(conn, 1, Schema);
         }
+        if (DatabaseVersion.Read(conn) == 1) DatabaseVersion.Apply(conn, 2, PlanningStore.BudgetSchema);
     }
     public const string AccountMigration="""
         ALTER TABLE ledger_accounts RENAME TO ledger_accounts_pre_v020;
