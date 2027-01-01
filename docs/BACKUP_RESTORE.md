@@ -23,3 +23,4 @@ Verify accounts, statement balances, totals, categories, links and invoice recor
 
 Schema version 1 adopts the pre-versioned v0.2.6 layout transactionally, including the previous Novo Banco-only account migration. Unknown newer versions are refused. User data is not reclassified or re-imported during migration.
 Ledger schema version 2 adds monthly category budgets; history remains at version 1.
+Ledger schema version 3 migrates existing exact invoice links to allocation rows without changing payment amounts.

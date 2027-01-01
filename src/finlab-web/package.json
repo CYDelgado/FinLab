@@ -1,6 +1,6 @@
 {
   "name": "finlab-web",
-  "version": "0.2.6",
+  "version": "1.0.0-rc.1",
   "description": "FinLab local PDF workbench",
   "scripts": {
     "build": "tsc --noEmit && vite build",
@@ -12,7 +12,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "MIT",
+  "license": "ISC",
   "type": "module",
   "dependencies": {
     "@types/react": "19.3.4",

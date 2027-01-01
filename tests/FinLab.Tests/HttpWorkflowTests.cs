@@ -56,7 +56,7 @@ public sealed class HttpWorkflowTests
         using var payload = JsonDocument.Parse(await health.Content.ReadAsStringAsync());
         Assert.True(payload.RootElement.GetProperty("localOnly").GetBoolean());
         Assert.Equal(PdfInspector.Version, payload.RootElement.GetProperty("version").GetString());
-        foreach (var header in new[] { ("Host", "untrusted.invalid"), ("Origin", "https://untrusted.invalid"), ("Sec-Fetch-Site", "cross-site") })
+        foreach (var header in new[] { ("Host", "untrusted.invalid"), ("Origin", "https://untrusted.invalid"), ("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Site", "same-site") })
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
             request.Headers.Add(header.Item1, header.Item2);

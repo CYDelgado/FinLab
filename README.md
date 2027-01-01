@@ -2,7 +2,7 @@
 
 **Local-first financial document processing and analysis.**
 
-FinLab converts heterogeneous PDF bank statements into a reviewed, reconciled transaction ledger, then helps classify spending and link internal transfers and invoices. Deterministic parsing and financial validation remain separate from optional local AI-assisted suggestions. This is a personal engineering project, currently in development (v0.2.6), not a hosted banking service.
+FinLab converts heterogeneous PDF bank statements into a reviewed, reconciled transaction ledger, then helps classify spending and link internal transfers and invoices. Deterministic parsing and financial validation remain separate from optional local AI-assisted suggestions. This is a personal engineering project, currently at **v1.0.0-rc.1** on the release-candidate branch, not a hosted banking service.
 
 ## FinLab in action
 
@@ -17,8 +17,10 @@ The fictional demonstration reconciles 12 transactions across four accounts, con
 - Require explicit review and reconciliation before importing EUR movements into a local SQLite ledger.
 - Suggest and confirm internal transfers without counting confirmed transfers as external spending.
 - Classify movements using deterministic merchant rules, 59 starter categories and user-defined categories. Optionally request a validated suggestion from a local Ollama model.
-- Review invoice metadata and match one invoice to one outgoing bank movement without double-counting spending.
-- Explore monthly cash flow and category totals using a React dashboard.
+- Review invoice metadata and allocate exact, partial or split EUR payments without double-counting spending.
+- Explore monthly and annual cash flow, category totals, statement coverage, recurring-payment suggestions and monthly category budgets.
+- Correct eligible unresolved movement drafts against the original PDF; recalculate and revalidate all balances and totals before import.
+- Create verified, offline SQLite snapshots and restore into a new local data directory.
 
 FinLab never relies on an AI model to calculate monetary amounts, enforce reconciliation or write an unapproved classification. No cloud account is required.
 
@@ -40,6 +42,10 @@ flowchart TD
 ```
 
 The solution is a modular monolith, not a distributed service: ASP.NET Core serves the React bundle on loopback and runs the domain workflows against local SQLite databases. Read the [architecture](docs/ARCHITECTURE.md) and [decision records](docs/adr/README.md) for boundaries, invariants and trade-offs.
+
+## Release candidate
+
+Follow the [1.0 acceptance checklist](docs/RELEASE_ACCEPTANCE.md) and [backup/restore guide](docs/BACKUP_RESTORE.md) before upgrading real data. Windows users can create a portable framework-dependent folder using `scripts/Publish-FinLab.ps1`; no Visual Studio or Node installation is needed to run the published application (the .NET 10 ASP.NET Core runtime is required). Stable 1.0 is gated on CI and local real-document acceptance; the candidate is not yet a stable release.
 
 ## Run locally
 

@@ -9,7 +9,7 @@ namespace FinLab.Core;
 
 public sealed class PdfInspector
 {
-    public const string Version = "0.2.6";
+    public const string Version = "1.0.0-rc.1";
     public const int MaxBytes = 25 * 1024 * 1024;
     public const int MaxPages = 100;
     private const int MaxWords = 60_000;

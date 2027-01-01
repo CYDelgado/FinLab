@@ -34,7 +34,7 @@ BLOCKED_DIRS = {"data", "backups", "inbox", "private", "proper", "reports", "exp
 BLOCKED_EXTENSIONS = {".db", ".sqlite", ".sqlite3", ".csv", ".xlsx", ".xls",
                       ".ofx", ".qif", ".zip", ".log", ".pfx", ".p12", ".pem", ".key"}
 TEXT_EXTENSIONS = {".cs", ".csproj", ".props", ".sln", ".md", ".py", ".json", ".yml",
-                   ".yaml", ".tsx", ".ts", ".css", ".html", ".cjs", ".txt"}
+                   ".yaml", ".tsx", ".ts", ".css", ".html", ".cjs", ".txt", ".ps1"}
 TEXT_NAMES = {".gitignore", ".gitattributes", "SHA256SUMS", "LICENSE"}
 SECRET_PATTERNS = [
     re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"),

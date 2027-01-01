@@ -122,7 +122,7 @@ function App(){
    <button className={'nav '+(nav==='history'?'active':'')} onClick={()=>setNav('history')}><Icon name="history"/>Inspection history</button>
    <div className="sidebar-bottom">
     <div className="private-note"><Icon name="shield"/><div><strong>Local-only workspace</strong><small>PDF contents stay on this machine.</small></div></div>
-    <div className="version">FinLab <span>v0.2.6</span></div>
+    <div className="version">FinLab <span>v1.0.0-rc.1</span></div>
    </div>
   </aside>
   <main>
