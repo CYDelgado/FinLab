@@ -39,7 +39,7 @@ public sealed class FinanceStore(LedgerStore ledger)
         LEFT JOIN ledger_category_assignments x ON x.import_id=m.import_id AND x.sequence=m.sequence
         LEFT JOIN ledger_transfer_pairs td ON td.debit_import_id=m.import_id AND td.debit_sequence=m.sequence
         LEFT JOIN ledger_transfer_pairs tc ON tc.credit_import_id=m.import_id AND tc.credit_sequence=m.sequence
-        LEFT JOIN ledger_invoice_links il ON il.import_id=m.import_id AND il.sequence=m.sequence
+        LEFT JOIN (SELECT import_id,sequence,MIN(invoice_id) invoice_id FROM ledger_invoice_links GROUP BY import_id,sequence) il ON il.import_id=m.import_id AND il.sequence=m.sequence
         """;
     private static FinanceMovement Read(SqliteDataReader r)=>new(r.GetString(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetInt64(6),
         r.IsDBNull(7)?null:r.GetString(7),r.IsDBNull(8)?null:r.GetString(8),r.IsDBNull(9)?null:r.GetString(9));

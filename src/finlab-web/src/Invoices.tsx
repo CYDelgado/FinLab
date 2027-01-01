@@ -2,11 +2,12 @@ import {useEffect,useState} from 'react';
 import {financeApi,jsonPost,euro,movementKey} from './Finance';
 import type {FinanceMovement} from './Finance';
 import type {Report} from './main';
+import {cents} from './Planning';
 
 type Draft={supplier:string|null;invoiceDate:string|null;total:string|null;totalCandidates:string[]};
-type Record={id:string;supplier:string;reference:string;invoiceDate:string;totalMinor:number;importId:string|null;sequence:number|null;accountName:string|null;bookingDate:string|null;description:string|null};
-type InvoicePage={invoices:Record[];offset:number;more:boolean};
-type Candidates={invoiceId:string;movements:FinanceMovement[];more:boolean};
+type InvoiceRecord={id:string;supplier:string;reference:string;invoiceDate:string;totalMinor:number;importId:string|null;sequence:number|null;accountName:string|null;bookingDate:string|null;description:string|null;paidMinor:number;allocations:{importId:string;sequence:number;accountName:string;bookingDate:string;description:string;allocatedMinor:number}[]};
+type InvoicePage={invoices:InvoiceRecord[];offset:number;more:boolean};
+type Candidates={invoiceId:string;remainingMinor:number;payments:{movement:FinanceMovement;availableMinor:number}[];more:boolean};
 
 export function InvoiceReview({report,onOpen}:{report:Report;onOpen:()=>void}){
   const [open,setOpen]=useState(report.documentHint==='Invoice');
@@ -43,25 +44,26 @@ export function InvoiceReview({report,onOpen}:{report:Report;onOpen:()=>void}){
 }
 export default function Invoices({onInspect}:{onInspect:()=>void}){
   const [data,setData]=useState<InvoicePage|null>(null),[offset,setOffset]=useState(0),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [candidates,setCandidates]=useState<Candidates|null>(null);
+  const [candidates,setCandidates]=useState<Candidates|null>(null),[candidateOffset,setCandidateOffset]=useState(0),[amounts,setAmounts]=useState<Record<string,string>>({});
   useEffect(()=>{
     let active=true;setData(null);setLoading(true);setError('');
     financeApi<InvoicePage>('/api/invoices?offset='+offset).then(d=>{if(active)setData(d);}).catch(e=>{if(active)setError((e as Error).message);}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[offset,refresh]);
-  async function find(v:Record){
-    setBusy(true);setError('');setCandidates(null);
-    try{setCandidates(await financeApi<Candidates>('/api/invoices/'+v.id+'/candidates'));}
+  async function find(v:InvoiceRecord,page=0){
+    setBusy(true);setError('');setCandidates(null);setAmounts({});
+    try{setCandidates(await financeApi<Candidates>('/api/invoices/'+v.id+'/allocations?offset='+page));setCandidateOffset(page);}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  async function link(v:Record,m:FinanceMovement){
-    if(!window.confirm('Confirm that this payment settles the invoice from '+v.supplier+'? An invoice link does not create a new expense.'))return;
+  async function link(v:InvoiceRecord,m:FinanceMovement,available:number,value:string){
+    const amount=cents(value);if(!amount||Number(amount)>available||Number(amount)>v.totalMinor-v.paidMinor||busy)return;
+    if(!window.confirm('Allocate '+euro(amount)+' of this payment to '+v.supplier+'? This does not create an expense.'))return;
     setBusy(true);setError('');setNotice('');
-    try{await financeApi<void>('/api/invoices/link',jsonPost({invoiceId:v.id,movement:movementKey(m),confirmed:true}));setCandidates(null);setRefresh(r=>r+1);setNotice('Invoice linked to the existing bank payment.');}
+    try{await financeApi<void>('/api/invoices/allocate',jsonPost({invoiceId:v.id,movement:movementKey(m),amountMinor:amount,confirmed:true}));setCandidates(null);setRefresh(r=>r+1);setNotice('Payment allocation saved.');}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  async function remove(v:Record,onlyLink:boolean){
-    if(!window.confirm(onlyLink?'Undo this invoice payment link? Both records remain.':'Delete this stored invoice and its payment link? The bank movement and original PDF remain.'))return;
+  async function remove(v:InvoiceRecord,onlyLink:boolean){
+    if(!window.confirm(onlyLink?'Undo all allocations for this invoice? The bank movements and invoice remain.':'Delete this stored invoice and all its payment allocations? The bank movement and original PDF remain.'))return;
     setBusy(true);setError('');setNotice('');
     try{await financeApi<void>('/api/invoices/'+v.id+'?onlyLink='+onlyLink,{method:'DELETE'});setCandidates(null);setOffset(0);setRefresh(r=>r+1);setNotice(onlyLink?'Payment link removed.':'Invoice record removed.');}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -69,15 +71,15 @@ export default function Invoices({onInspect}:{onInspect:()=>void}){
   return <div className="ledger-view">
     <header className="page-header"><div><h1>Invoices</h1><p>Review supporting documents and reconcile them with existing bank movements.</p></div><button className="button primary" onClick={onInspect}>Inspect invoice PDF</button></header>
     {error&&<div className="notice error" role="alert">{error}</div>}{notice&&<div className="notice ledger-success" role="status">{notice}</div>}
-    <div className="notice warning">Choose PDFs from a local folder (including downloaded email or Drive invoices). Matches require equal EUR amount, an outgoing movement within 30 days, and your confirmation. Split payments, partial payments, refunds and currency conversions require manual handling outside this matching flow.</div>
+    <div className="notice warning">Choose PDFs from a local folder (including downloaded email or Drive invoices). Allocate outgoing EUR payments within 30 days of an invoice. One payment can cover multiple invoices and one invoice can have multiple payments. Refunds and currency conversions are not supported.</div>
     {loading&&<div className="panel busy" role="status">Loading invoices…</div>}
     {data&&<section className="panel viewer"><div className="viewer-head"><div><h2>Reviewed invoices</h2><p>Invoice records do not increase spending totals.</p></div></div>
       <div className="table-scroll ledger-table invoice-table"><table><thead><tr><th>Invoice date / supplier</th><th>Reference</th><th>Total</th><th>Payment</th><th>Action</th></tr></thead><tbody>
-        {data.invoices.map(v=><tr key={v.id}><td><strong>{v.supplier}</strong><br/><small>{v.invoiceDate}</small></td><td>{v.reference||'—'}</td><td>{euro(v.totalMinor)}</td><td>{v.importId?<><span className="pill good">Matched</span><div>{v.accountName} · {v.bookingDate}</div><small>{v.description}</small></>:<span className="pill neutral">Unmatched</span>}</td><td><div className="invoice-actions">{v.importId?<button className="button secondary" disabled={busy} onClick={()=>void remove(v,true)}>Undo link</button>:<button className="button primary" disabled={busy} onClick={()=>void find(v)}>Find payment</button>}<button className="button secondary" disabled={busy} onClick={()=>void remove(v,false)}>Remove</button></div></td></tr>)}
+        {data.invoices.map(v=><tr key={v.id}><td><strong>{v.supplier}</strong><br/><small>{v.invoiceDate}</small></td><td>{v.reference||'—'}</td><td>{euro(v.totalMinor)}</td><td><span className={'pill '+(v.paidMinor===v.totalMinor?'good':'neutral')}>{v.paidMinor===v.totalMinor?'Paid':v.paidMinor>0?'Partial':'Unmatched'}</span><div>{euro(v.paidMinor)} allocated · {euro(v.totalMinor-v.paidMinor)} outstanding</div>{v.allocations.map(a=><div key={a.importId+':'+a.sequence}><small>{a.accountName} · {a.bookingDate} · {euro(a.allocatedMinor)} · {a.description}</small></div>)}</td><td><div className="invoice-actions">{v.paidMinor<v.totalMinor&&<button className="button primary" disabled={busy} onClick={()=>void find(v)}>Find payment</button>}{v.paidMinor>0&&<button className="button secondary" disabled={busy} onClick={()=>void remove(v,true)}>Undo allocations</button>}<button className="button secondary" disabled={busy} onClick={()=>void remove(v,false)}>Remove</button></div></td></tr>)}
       </tbody></table>{data.invoices.length===0&&<div className="table-empty">No saved invoices. Inspect a PDF and review its invoice details first.</div>}</div>
       <div className="page-controls"><span>{data.invoices.length?data.offset+1:0}–{data.offset+data.invoices.length}</span><button className="button secondary" disabled={busy||offset===0} onClick={()=>{setOffset(o=>Math.max(0,o-50));setCandidates(null);}}>Previous</button><button className="button secondary" disabled={busy||!data.more} onClick={()=>{setOffset(o=>o+50);setCandidates(null);}}>Next</button></div>
     </section>}
-    {candidates&&data&&(()=>{const v=data.invoices.find(x=>x.id===candidates.invoiceId);if(!v)return null;return <section className="panel viewer"><div className="viewer-head"><div><h2>Possible payments · {v.supplier}</h2><p>{candidates.movements.length} equal-amount candidates{candidates.more?' (first 50 only)':''}. Verify the actual payment, not just its amount.</p></div><button className="button secondary" onClick={()=>setCandidates(null)}>Close</button></div><div className="table-scroll ledger-table"><table><thead><tr><th>Date</th><th>Account</th><th>Description</th><th>Amount</th><th></th></tr></thead><tbody>{candidates.movements.map(m=><tr key={m.importId+':'+m.sequence}><td>{m.bookingDate}</td><td>{m.accountName}</td><td>{m.description}</td><td>{euro(m.amountMinor)}</td><td><button className="button primary" disabled={busy} onClick={()=>void link(v,m)}>Confirm payment</button></td></tr>)}</tbody></table>{candidates.movements.length===0&&<div className="table-empty">No eligible payment found. Import the relevant statement or check the invoice details.</div>}</div></section>;})()}
+    {candidates&&data&&(()=>{const v=data.invoices.find(x=>x.id===candidates.invoiceId);if(!v)return null;return <section className="panel viewer"><div className="viewer-head"><div><h2>Possible payments · {v.supplier}</h2><p>{euro(candidates.remainingMinor)} outstanding. Verify the actual payment and allocation amount.</p></div><button className="button secondary" onClick={()=>setCandidates(null)}>Close</button></div><div className="table-scroll ledger-table"><table><thead><tr><th>Date / account</th><th>Description</th><th>Payment</th><th>Unallocated</th><th>Allocate EUR</th><th></th></tr></thead><tbody>{candidates.payments.map(({movement:m,availableMinor})=>{const key=m.importId+':'+m.sequence;const maximum=Math.min(availableMinor,candidates.remainingMinor);const value=amounts[key]??(maximum/100).toFixed(2);const amount=cents(value);return <tr key={key}><td>{m.bookingDate}<br/>{m.accountName}</td><td>{m.description}</td><td>{euro(-m.amountMinor)}</td><td>{euro(availableMinor)}</td><td><input aria-label="Allocation EUR" inputMode="decimal" value={value} onChange={e=>setAmounts(a=>({...a,[key]:e.target.value}))}/></td><td><button className="button primary" disabled={busy||!amount||Number(amount)>maximum} onClick={()=>void link(v,m,availableMinor,value)}>Confirm allocation</button></td></tr>;})}</tbody></table>{candidates.payments.length===0&&<div className="table-empty">No eligible payment found. Import the relevant statement or check the invoice details.</div>}</div><div className="page-controls"><button className="button secondary" disabled={busy||candidateOffset===0} onClick={()=>void find(v,Math.max(0,candidateOffset-50))}>Previous</button><button className="button secondary" disabled={busy||!candidates.more} onClick={()=>void find(v,candidateOffset+50)}>Next</button></div></section>;})()}
     <p className="privacy-foot">Only reviewed invoice metadata and links are retained locally. No original PDF, raw item list or cloud connection is stored.</p>
   </div>;
 }

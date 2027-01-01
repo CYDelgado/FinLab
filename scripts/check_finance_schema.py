@@ -28,6 +28,7 @@ db.executescript("BEGIN;"+migration+"COMMIT;")
 assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
 db.execute("PRAGMA legacy_alter_table=OFF");db.execute("PRAGMA foreign_keys=ON")
 db.executescript(schema);db.executescript(schema)
+db.executescript(sql("src/FinLab.Api/InvoiceAllocationSchema.cs","Migration"))
 assert db.execute("SELECT id FROM ledger_transfer_pairs").fetchall()==[("old-link",)]
 account("c","ActivoBank");account("d","Revolut")
 row("c",1,12,-1200);row("d",1,13,1200);row("c",2,17,-900);row("d",2,20,8000);row("d",3,7,-1800)
@@ -40,7 +41,7 @@ db.execute("INSERT INTO ledger_invoices VALUES(?,?,?,?,?,?,?,?)",("inv","f"*64,"
 invoice_source=(root/"src/FinLab.Api/InvoiceStore.cs").read_text()
 suffix=re.search(r'FinanceStore.MovementQuery\+" "\+"""(.*?)"""',invoice_source,re.S).group(1)
 assert [(r[0],r[1]) for r in db.execute(movements+" "+suffix,dict(id="inv"))]==[("c",2)]
-db.execute("INSERT INTO ledger_invoice_links VALUES(?,?,?)",("inv","c",2))
+db.execute("INSERT INTO ledger_invoice_links VALUES(?,?,?,?)",("inv","c",2,900))
 assert not db.execute(movements+" "+suffix,dict(id="inv")).fetchall()
 values=db.execute(movements+" WHERE m.booking_date >= $start AND m.booking_date < $end",dict(start="2025-04-01",end="2025-05-01")).fetchall()
 assert sum(-r[6] for r in values if r[8] is None and r[6]<0)==3400

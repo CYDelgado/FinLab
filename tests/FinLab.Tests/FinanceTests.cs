@@ -121,6 +121,26 @@ public sealed class FinanceTests
         Assert.Null(s.Invoices.List().Invoices.Single(v=>v.Id==payment).ImportId);
     }
     [Fact]
+    public void SplittingAndPartiallyPayingInvoicesNeverOverallocatesOrDuplicatesMovements()
+    {
+        using var s=new Sandbox();s.All();s.ConfirmAll();
+        var first=s.Invoices.Save(new(new string('f',64),"Fictional A","A",new(2025,4,17),"12.00",true));
+        var second=s.Invoices.Save(new(new string('e',64),"Fictional B","B",new(2025,4,17),"15.00",true));
+        var overview=s.Finance.Overview("2025-04");var nine=overview.Movements.Single(m=>m.AmountMinor==-900);var eighteen=overview.Movements.Single(m=>m.AmountMinor==-1800);
+        s.Invoices.Allocate(new(first,Key(nine),"900",true));
+        Assert.Throws<InspectionException>(()=>s.Invoices.Allocate(new(second,Key(nine),"1",true)));
+        Assert.Equal(300L,s.Invoices.PartialCandidates(first).RemainingMinor);
+        s.Invoices.Allocate(new(first,Key(eighteen),"300",true));
+        s.Invoices.Allocate(new(second,Key(eighteen),"1500",true));
+        Assert.Equal(1200L,s.Invoices.List().Invoices.Single(v=>v.Id==first).PaidMinor);
+        Assert.Equal(2,s.Invoices.List().Invoices.Single(v=>v.Id==first).Allocations!.Count);
+        Assert.Equal(1500L,s.Invoices.List().Invoices.Single(v=>v.Id==second).PaidMinor);
+        Assert.Equal("3400",s.Finance.Overview("2025-04").OutflowMinor);
+        Assert.Equal(2L,s.Finance.Overview("2025-04").MatchedInvoiceCount);
+        Assert.True(s.Invoices.Remove(first,true));Assert.Equal(0L,s.Invoices.List().Invoices.Single(v=>v.Id==first).PaidMinor);
+        Assert.Equal(1500L,s.Invoices.List().Invoices.Single(v=>v.Id==second).PaidMinor);
+    }
+    [Fact]
     public void AnnualCashFlowsCoverageAndBudgetsUseReviewedExternalMovementsOnly()
     {
         using var s=new Sandbox();s.All();s.ConfirmAll();
@@ -150,7 +170,7 @@ public sealed class FinanceTests
         using(var c=new SqliteConnection("Data Source="+s.Db+";Pooling=False;Foreign Keys=False"))
         {
             c.Open();using var cmd=c.CreateCommand();
-            cmd.CommandText="PRAGMA user_version=0; PRAGMA legacy_alter_table=ON;"+LedgerStore.AccountMigration.Replace("CHECK(bank IN ('Novo Banco','ActivoBank','Revolut','Other'))","CHECK(bank='Novo Banco')");
+            cmd.CommandText="DROP TABLE ledger_invoice_links; DROP TRIGGER ledger_transfer_invoice_exclusion; PRAGMA user_version=0; PRAGMA legacy_alter_table=ON;"+LedgerStore.AccountMigration.Replace("CHECK(bank IN ('Novo Banco','ActivoBank','Revolut','Other'))","CHECK(bank='Novo Banco')");
             cmd.ExecuteNonQuery();
         }
         var reopened=new LedgerStore(s.Db);

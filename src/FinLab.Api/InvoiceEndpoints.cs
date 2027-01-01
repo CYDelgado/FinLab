@@ -16,6 +16,17 @@ internal static class InvoiceEndpoints
             try{return Results.Ok(invoices.Candidates(id));}
             catch(InspectionException ex){return Results.BadRequest(new{error=ex.Message});}
         });
+        app.MapGet("/api/invoices/{id}/allocations",(string id,int? offset,InvoiceStore invoices)=>
+        {
+            try{return Results.Ok(invoices.PartialCandidates(id,offset??0));}catch(InspectionException ex){return Results.BadRequest(new{error=ex.Message});}
+        });
+        app.MapPost("/api/invoices/allocate",async (HttpRequest request,InvoiceStore invoices,CancellationToken ct)=>
+        {
+            if(!request.HasJsonContentType())return Results.BadRequest(new{error="Expected invoice allocation request."});
+            if(!await gate.WaitAsync(0,ct))return Results.Json(new{error="Another operation is running. Please retry."},statusCode:429);
+            try{var input=await request.ReadFromJsonAsync<AllocationRequest>(cancellationToken:ct);if(input is null)return Results.BadRequest(new{error="Select an invoice and payment amount."});invoices.Allocate(input);return Results.NoContent();}
+            catch(InspectionException ex){return Results.BadRequest(new{error=ex.Message});}catch(Exception){return Results.BadRequest(new{error="Allocation was not saved."});}finally{gate.Release();}
+        });
         app.MapGet("/api/invoice-draft",async (string hash,ReviewSession session,CancellationToken ct)=>
         {
             if(!await gate.WaitAsync(0,ct))return Results.Json(new{error="Another operation is running. Please retry."},statusCode:429);
