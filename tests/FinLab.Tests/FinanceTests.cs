@@ -128,7 +128,7 @@ public sealed class FinanceTests
         using(var c=new SqliteConnection("Data Source="+s.Db+";Pooling=False;Foreign Keys=False"))
         {
             c.Open();using var cmd=c.CreateCommand();
-            cmd.CommandText="PRAGMA legacy_alter_table=ON;"+LedgerStore.AccountMigration.Replace("CHECK(bank IN ('Novo Banco','ActivoBank','Revolut','Other'))","CHECK(bank='Novo Banco')");
+            cmd.CommandText="PRAGMA user_version=0; PRAGMA legacy_alter_table=ON;"+LedgerStore.AccountMigration.Replace("CHECK(bank IN ('Novo Banco','ActivoBank','Revolut','Other'))","CHECK(bank='Novo Banco')");
             cmd.ExecuteNonQuery();
         }
         var reopened=new LedgerStore(s.Db);

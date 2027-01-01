@@ -61,7 +61,9 @@ public sealed class HttpWorkflowTests
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
             request.Headers.Add(header.Item1, header.Item2);
             using var response = await host.Client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            // Host filtering may refuse a forged Host before our own middleware.
+            if (header.Item1 == "Host") Assert.Contains(response.StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.Forbidden });
+            else Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
     }
 

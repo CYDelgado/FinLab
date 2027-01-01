@@ -23,6 +23,7 @@ public sealed record LedgerAccountDetail(LedgerAccountSummary Account,IReadOnlyL
 public sealed class LedgerStore
 {
     public const int PageSize=100;
+    public const int DatabaseSchemaVersion=1;
     private readonly string _connectionString;
     public const string Schema="""
         CREATE TABLE IF NOT EXISTS ledger_accounts(
@@ -187,8 +188,12 @@ public sealed class LedgerStore
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
         _connectionString=new SqliteConnectionStringBuilder{DataSource=databasePath,Pooling=false,ForeignKeys=true}.ToString();
         using var conn=Open();
-        MigrateAccounts(conn);
-        using var cmd=conn.CreateCommand();cmd.CommandText=Schema;cmd.ExecuteNonQuery();
+        DatabaseVersion.RequireSupported(conn, DatabaseSchemaVersion);
+        if (DatabaseVersion.Read(conn) == 0)
+        {
+            MigrateAccounts(conn);
+            DatabaseVersion.Apply(conn, 1, Schema);
+        }
     }
     public const string AccountMigration="""
         ALTER TABLE ledger_accounts RENAME TO ledger_accounts_pre_v020;

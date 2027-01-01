@@ -22,6 +22,9 @@ public static class FinLabHost
 
         dataDirectory ??= Environment.GetEnvironmentVariable("FINLAB_DATA_DIRECTORY")
             ?? Path.Combine(builder.Environment.ContentRootPath, "..", "..", "Data");
+        var lease = DataDirectoryLease.Acquire(dataDirectory);
+        try
+        {
         builder.Services.AddSingleton(new InspectionStore(Path.Combine(dataDirectory, "finlab.db")));
         builder.Services.AddSingleton<PdfInspector>();
         builder.Services.AddSingleton(new LedgerStore(Path.Combine(dataDirectory, "ledger.db")));
@@ -75,6 +78,9 @@ public static class FinLabHost
         TransferEndpoints.Map(app, gate);
         FinanceEndpoints.Map(app, gate);
         InvoiceEndpoints.Map(app, gate);
+        app.Lifetime.ApplicationStopped.Register(lease.Dispose);
         return app;
+        }
+        catch { lease.Dispose(); throw; }
     }
 }
