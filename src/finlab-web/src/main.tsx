@@ -6,6 +6,7 @@ import StatementReview from './StatementReview';
 import LedgerView from './Ledger';
 import Transfers from './Transfers';
 import Finance from './Finance';
+import Planning from './Planning';
 import Invoices,{InvoiceReview} from './Invoices';
 
 type Word = { text:string; x:number; y:number; width:number; height:number };
@@ -58,7 +59,7 @@ function Icon({name}:{name:string}) {
 }
 
 function App(){
- const [nav,setNav]=useState<'inspect'|'history'|'ledger'|'transfers'|'dashboard'|'categories'|'invoices'>('dashboard');
+ const [nav,setNav]=useState<'inspect'|'history'|'ledger'|'transfers'|'dashboard'|'categories'|'invoices'|'planning'>('dashboard');
  const [ledgerAccountId,setLedgerAccountId]=useState<string|null>(null);
  function openLedger(id:string){setLedgerAccountId(id);setNav('ledger');}
  const [health,setHealth]=useState('Connecting');
@@ -112,6 +113,7 @@ function App(){
    <div className="brand"><div className="brand-mark"><span></span><span></span><span></span></div><div>FinLab<span className="brand-sub">FINANCE WORKBENCH</span></div></div>
    <div className="nav-heading">WORKSPACE</div>
    <button className={'nav '+(nav==='dashboard'?'active':'')} onClick={()=>setNav('dashboard')}><Icon name="dashboard"/>Overview</button>
+   <button className={'nav '+(nav==='planning'?'active':'')} onClick={()=>setNav('planning')}><Icon name="dashboard"/>Reports &amp; budgets</button>
    <button className={'nav '+(nav==='categories'?'active':'')} onClick={()=>setNav('categories')}><Icon name="categories"/>Categories</button>
    <button className={'nav '+(nav==='invoices'?'active':'')} onClick={()=>setNav('invoices')}><Icon name="invoices"/>Invoices</button>
    <button className={'nav '+(nav==='inspect'?'active':'')} onClick={()=>setNav('inspect')}><Icon name="inspect"/>PDF Inspector</button>
@@ -120,11 +122,11 @@ function App(){
    <button className={'nav '+(nav==='history'?'active':'')} onClick={()=>setNav('history')}><Icon name="history"/>Inspection history</button>
    <div className="sidebar-bottom">
     <div className="private-note"><Icon name="shield"/><div><strong>Local-only workspace</strong><small>PDF contents stay on this machine.</small></div></div>
-    <div className="version">FinLab <span>v0.2.6</span></div>
+    <div className="version">FinLab <span>v1.0.0-rc.1</span></div>
    </div>
   </aside>
   <main>
-   <div className="top-bar"><div className="breadcrumb">Workspace <Icon name="arrow"/> <strong>{nav==='inspect'?'PDF Inspector':nav==='ledger'?'Local ledger':nav==='transfers'?'Internal transfers':nav==='dashboard'?'Overview':nav==='categories'?'Categories':nav==='invoices'?'Invoices':'Inspection history'}</strong></div><div className="status"><i className={health==='Local server ready'?'online':''}/>{health}</div></div>
+   <div className="top-bar"><div className="breadcrumb">Workspace <Icon name="arrow"/> <strong>{nav==='inspect'?'PDF Inspector':nav==='ledger'?'Local ledger':nav==='transfers'?'Internal transfers':nav==='dashboard'?'Overview':nav==='planning'?'Reports & budgets':nav==='categories'?'Categories':nav==='invoices'?'Invoices':'Inspection history'}</strong></div><div className="status"><i className={health==='Local server ready'?'online':''}/>{health}</div></div>
    <div className="content">
     {nav==='inspect'?<>
       <header className="page-header"><div><h1>PDF Inspector</h1><p>Understand bank statements and invoices before importing any transactions.</p></div>{report&&<button className="button secondary" onClick={clear}><Icon name="close"/>Clear document</button>}</header>
@@ -168,7 +170,7 @@ function App(){
        {blocked?<section className="panel recovery-block"><h2>Movement extraction paused</h2><p>At least one page has no usable text. Recover the unreadable pages before reviewing movements so a partial statement cannot be mistaken for a complete one. For intentionally blank or graphics-only pages, inspect a local copy containing only movement pages.</p></section>:<><InvoiceReview key={report.sha256+'invoice'} report={report} onOpen={()=>setNav('invoices')}/><StatementReview key={report.sha256} report={report} onOpenLedger={openLedger} onOpenCategories={()=>setNav('categories')}/></>}
        <p className="privacy-foot">Layout JSON omits text, original filenames and hashes, but geometry may still reveal document structure. Review before sharing. Private JSON contains the extracted text. No original PDF is retained by FinLab.</p>
       </>}
-    </>:nav==='ledger'?<LedgerView initialAccountId={ledgerAccountId}/>:nav==='transfers'?<Transfers/>:nav==='dashboard'?<Finance key="dashboard" onOpenCategories={()=>setNav('categories')}/>:nav==='categories'?<Finance key="categories" categoriesOnly/>:nav==='invoices'?<Invoices onInspect={()=>setNav('inspect')}/>:<>
+    </>:nav==='ledger'?<LedgerView initialAccountId={ledgerAccountId}/>:nav==='transfers'?<Transfers/>:nav==='dashboard'?<Finance key="dashboard" onOpenCategories={()=>setNav('categories')}/>:nav==='planning'?<Planning/>:nav==='categories'?<Finance key="categories" categoriesOnly/>:nav==='invoices'?<Invoices onInspect={()=>setNav('inspect')}/>:<>
      <header className="page-header"><div><h1>Inspection history</h1><p>Exact-file fingerprints and inspection metadata, stored in the local database.</p></div><button className="button secondary" onClick={refreshHistory} disabled={historyLoading}>Refresh</button></header>
      <section className="panel viewer"><div className="viewer-head"><div><h2>Previously inspected PDFs</h2><p>Most recent 200 unique documents. Re-select the original PDF to view its contents.</p></div><span className="pill neutral">{history.length} documents</span></div>
      {historyError&&<div role="alert" className="notice error">{historyError}</div>}

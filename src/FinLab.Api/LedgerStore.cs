@@ -23,6 +23,7 @@ public sealed record LedgerAccountDetail(LedgerAccountSummary Account,IReadOnlyL
 public sealed class LedgerStore
 {
     public const int PageSize=100;
+    public const int DatabaseSchemaVersion=3;
     private readonly string _connectionString;
     public const string Schema="""
         CREATE TABLE IF NOT EXISTS ledger_accounts(
@@ -187,8 +188,14 @@ public sealed class LedgerStore
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
         _connectionString=new SqliteConnectionStringBuilder{DataSource=databasePath,Pooling=false,ForeignKeys=true}.ToString();
         using var conn=Open();
-        MigrateAccounts(conn);
-        using var cmd=conn.CreateCommand();cmd.CommandText=Schema;cmd.ExecuteNonQuery();
+        DatabaseVersion.RequireSupported(conn, DatabaseSchemaVersion);
+        if (DatabaseVersion.Read(conn) == 0)
+        {
+            MigrateAccounts(conn);
+            DatabaseVersion.Apply(conn, 1, Schema);
+        }
+        if (DatabaseVersion.Read(conn) == 1) DatabaseVersion.Apply(conn, 2, PlanningStore.BudgetSchema);
+        if (DatabaseVersion.Read(conn) == 2) DatabaseVersion.Apply(conn, 3, InvoiceAllocationSchema.Migration);
     }
     public const string AccountMigration="""
         ALTER TABLE ledger_accounts RENAME TO ledger_accounts_pre_v020;
@@ -489,7 +496,7 @@ public sealed class LedgerStore
             LEFT JOIN ledger_transfer_pairs cr ON cr.credit_import_id=m.import_id AND cr.credit_sequence=m.sequence
             LEFT JOIN ledger_category_assignments x ON x.import_id=m.import_id AND x.sequence=m.sequence
             LEFT JOIN ledger_categories cat ON cat.id=x.category_id
-            LEFT JOIN ledger_invoice_links il ON il.import_id=m.import_id AND il.sequence=m.sequence
+            LEFT JOIN (SELECT import_id,sequence,MIN(invoice_id) invoice_id FROM ledger_invoice_links GROUP BY import_id,sequence) il ON il.import_id=m.import_id AND il.sequence=m.sequence
             WHERE i.account_id=$id ORDER BY m.booking_date DESC,i.period_start DESC,m.sequence DESC,i.id DESC
             LIMIT $limit OFFSET $offset
             """,("$id",accountId),("$limit",PageSize),("$offset",offset)))

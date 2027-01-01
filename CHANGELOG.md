@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.0-rc.1 — release candidate
+
+- Modular API endpoints and real loopback HTTP regression tests.
+- Versioned database migrations and integrity-checked, non-overwriting offline SQLite snapshots.
+- Annual reporting, per-account statement coverage, fixed-amount recurring payment suggestions, and monthly category budgets.
+- Exact-cent partial and split invoice allocations; existing links are migrated; confirmed transfers remain excluded and payments may not be overallocated.
+- Explicit eligible row corrections in Novo Banco and manually mapped drafts, preserving original line references and requiring full reconciliation before import.
+- Stronger local-only access checks, portable Windows build/launch scripts and a consolidated acceptance checklist.
+- EUR only; Revolut remains configurable and needs validation against real statements; ActivoBank checkpoint layouts do not support the manual correction workflow. Stable release awaits real-data acceptance.
+
 ## Repository preparation (unreleased)
 
 - Prepared the v0.2.6 source baseline for a clean first commit.

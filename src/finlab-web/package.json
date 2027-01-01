@@ -1,6 +1,6 @@
 {
   "name": "finlab-web",
-  "version": "0.2.6",
+  "version": "1.0.0-rc.1",
   "description": "FinLab local PDF workbench",
   "scripts": {
     "build": "tsc --noEmit && vite build",
@@ -8,11 +8,12 @@
     "typecheck": "tsc --noEmit",
     "test:review-actions": "node scripts/check-review-actions.cjs",
     "test:category-review": "node scripts/check-category-review.cjs",
-    "test:category-catalog": "node scripts/check-category-catalog.cjs"
+    "test:category-catalog": "node scripts/check-category-catalog.cjs",
+    "test:planning": "node scripts/check-planning.cjs"
   },
   "keywords": [],
   "author": "",
-  "license": "MIT",
+  "license": "ISC",
   "type": "module",
   "dependencies": {
     "@types/react": "19.3.4",

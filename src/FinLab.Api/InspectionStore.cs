@@ -8,6 +8,7 @@ public sealed record InspectionHistory(string Sha256, string BankHint, string Do
 
 public sealed class InspectionStore
 {
+    public const int DatabaseSchemaVersion = 1;
     private readonly string _connectionString;
     public InspectionStore(string databasePath)
     {
@@ -18,15 +19,14 @@ public sealed class InspectionStore
             Pooling = false
         }.ToString();
         using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
+        DatabaseVersion.RequireSupported(conn, DatabaseSchemaVersion);
+        if (DatabaseVersion.Read(conn) == 0) DatabaseVersion.Apply(conn, 1, """
             CREATE TABLE IF NOT EXISTS inspections (
               sha256 TEXT PRIMARY KEY, bank_hint TEXT NOT NULL, document_hint TEXT NOT NULL,
               page_count INTEGER NOT NULL, pages_without_text INTEGER NOT NULL,
               candidate_rows INTEGER NOT NULL, byte_count INTEGER NOT NULL, inspected_at TEXT NOT NULL
             );
-            """;
-        cmd.ExecuteNonQuery();
+            """);
     }
 
     private SqliteConnection Open()

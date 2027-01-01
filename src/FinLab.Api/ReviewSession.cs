@@ -36,6 +36,13 @@ public sealed class ReviewSession
         _issued=DateTimeOffset.UtcNow;
         return _token=Guid.NewGuid().ToString("N");
     }
+    public NovoBancoDocumentPreview Correct(CorrectMovementRequest input)
+    {
+        var (hash,account)=Get(input.ReviewToken,input.AccountIndex);
+        var corrected=StatementCorrection.Apply(account,input);
+        var document=_preview! with{Accounts=_preview.Accounts.Select(a=>a.Index==corrected.Index?corrected:a).ToArray()};
+        return document with{ReviewToken=Publish(hash,document)};
+    }
     public (string Hash,NovoBancoAccount Account) Get(string? token,int index)
     {
         if(_inspection is null||_preview is null||_token is null||token!=_token||DateTimeOffset.UtcNow-_issued>TimeSpan.FromHours(1))

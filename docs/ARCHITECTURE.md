@@ -9,9 +9,9 @@ FinLab is a single-user local application that turns heterogeneous statements an
 | Component | Responsibility and dependencies |
 | --- | --- |
 | FinLab.Core | Shared PDF inspection with PdfPig; word coordinates, format hints, local recovery, parser contracts, preview models and reconciliation. No database or HTTP dependencies. |
-| FinLab.Api | ASP.NET Core minimal APIs; current inspection/review session, local SQLite stores, independent import validation, transfer matching, categories and invoice metadata; serves the built UI. References Core. |
+| FinLab.Api | ASP.NET Core minimal APIs; current inspection/review session, local SQLite stores, independent import validation, transfer matching, categories, invoice allocations, reporting and budgets; serves the built UI. References Core. |
 | FinLab.Inspector | Command-line inspection/export using Core; does not import ledger data. |
-| finlab-web | React components for inspection, source-line review, ledger, transfers, finance and invoices; calls the same-origin API. |
+| finlab-web | React components for inspection, source-line review, ledger, transfers, finance, reports & budgets and invoices; calls the same-origin API. |
 | SQLite | Two local databases: inspection metadata/fingerprints and a ledger containing approved transactions, derived classifications and links. |
 | Optional local executables | Poppler and Tesseract process document bytes through local process pipes; Ollama is an opt-in loopback classifier. |
 
@@ -69,9 +69,9 @@ sequenceDiagram
 - C# uses decimal monetary arithmetic; SQLite stores exact integer cents for reviewed EUR transactions.
 - An import is atomic. Exact retries are idempotent under the source/account signature. Overlapping statements are rejected conservatively; adjacent opening and closing balances must agree when applicable.
 - Transfer candidates use opposite exact amounts, date proximity and distinct accounts. Ambiguity is surfaced, and a user explicitly confirms a pair. A confirmed transfer removes both sides from external cash-flow totals; undo removes only the link.
-- Invoices store reviewed metadata separately; matching an invoice to a debit does not create expenditure again. Links are constrained to avoid overlap with transfer links.
+- Invoices store reviewed metadata separately; allocating one or more debit movements to invoices never creates expenditure again. Allocation amounts are constrained by both outstanding invoice and unallocated debit balances and cannot overlap confirmed transfer links.
 - Categories are direction-specific. Built-in merchant rules propose labels; explicitly remembered merchant rules can classify matching future imports. Existing source rows are not changed. Bulk category approval is atomic.
-- The v0.2.6 catalogue contains 59 starters and supports up to 50 custom categories. Additive migration retains prior identifiers, assignments and remembered rules.
+- The catalogue contains 59 starters and supports up to 50 custom categories. Additive migration retains prior identifiers, assignments and remembered rules.
 
 ## AI boundary
 
@@ -79,7 +79,7 @@ Ollama is explicitly opt-in. The API uses a fixed loopback endpoint, checks for 
 
 ## Trade-offs and limitations
 
-The modular monolith keeps setup and operational overhead low and allows SQLite transactions to protect cross-feature invariants. Persistence and endpoint definitions remain relatively concentrated: future extraction of API modules and schema versioning should follow demonstrated maintenance needs rather than introduce service boundaries for their own sake.
+The modular monolith keeps setup and operational overhead low and allows SQLite transactions to protect cross-feature invariants. Endpoint modules retain one shared mutation gate. SQLite user_version migrations preserve the old ledger and link data; offline snapshots copy both databases into a new directory and verify integrity. Annual reporting uses imported booking-date movements and per-account date-range coverage. Monthly budgets and conservative recurring suggestions are derived from the reviewed ledger; neither modifies financial records. Further isolation should follow demonstrated needs rather than introduce services for their own sake.
 
 The application has no multi-user isolation, no database encryption, no malicious-PDF sandbox and no general bank format guarantee. File limits, arithmetic checks and human review reduce risk but are not proof of correctness. Avoid logging sensitive contents. See [security](../SECURITY.md) and [roadmap](ROADMAP.md).
 

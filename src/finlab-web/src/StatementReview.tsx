@@ -14,7 +14,7 @@ type Preview = {bank:string;currency:string;parsedCount:number;reviewCount:numbe
   calculatedClosing:number|null;difference:number|null;status:string;runningChecks:number;runningMismatches:number};rows:Row[];warnings:string[]};
 
 type NovoPreview={preview:Preview;periodStart:string|null;periodEnd:string|null;statementYear:number|null;openingSource:string;closingSource:string;
-  totals:{printedDebits:number|null;printedCredits:number|null;status:string};pageLayouts:{page:number;status:string;columns:Column[]}[];lastMovementBalance:number|null};
+  totals:{printedDebits:number|null;printedCredits:number|null;status:string};pageLayouts:{page:number;status:string;columns:Column[]}[];lastMovementBalance:number|null;canCorrectRows?:boolean};
 type NovoDocument={accounts:{index:number;label:string;result:NovoPreview}[];warnings:string[];reviewToken?:string|null};
 type NovoSettings={statementYear:number|null;openingBalance:string;closingBalance:string};
 
@@ -48,12 +48,13 @@ export default function StatementReview({report,onOpenLedger,onOpenCategories}:{
   const [error,setError]=useState('');const [busy,setBusy]=useState(false);
   const [filter,setFilter]=useState('Movements');const [pageIndex,setPageIndex]=useState(0);
   const [verified,setVerified]=useState(false);
+  const [correction,setCorrection]=useState<{row:Row;bookingDate:string;valueDate:string;description:string;amount:string;balance:string;confirmed:boolean}|null>(null);
   const [statementConfirmed,setStatementConfirmed]=useState(report.documentHint==="Statement");
   const [excluded,setExcluded]=useState<{page:number;line:number}[]>([]);
   const [examplePage,setExamplePage]=useState(0);
   const [exampleLine,setExampleLine]=useState<number|null>(null);
   const profileInput=useRef<HTMLInputElement>(null);
-  function changeMode(value:'novo'|'activo'|'generic'){setMode(value);setPreview(null);setNovoPreview(null);setNovoDocument(null);setAccountIndex(0);setVerified(false);setExcluded([]);setError('');}
+  function changeMode(value:'novo'|'activo'|'generic'){setCorrection(null);setMode(value);setPreview(null);setNovoPreview(null);setNovoDocument(null);setAccountIndex(0);setVerified(false);setExcluded([]);setError('');}
   function updateNovo(patch:Partial<NovoSettings>){setNovo(old=>({...old,...patch}));setPreview(null);setNovoPreview(null);setNovoDocument(null);setVerified(false);setError('');}
   function update(patch:Partial<Layout>){setLayout(old=>({...old,...patch}));setPreview(null);setVerified(false);setError('');}
   function selectPreset(bank:string){setPreset(bank);setLayout(layoutFor(bank));setPreview(null);setVerified(false);setError('');}
@@ -61,7 +62,7 @@ export default function StatementReview({report,onOpenLedger,onOpenCategories}:{
   function addColumn(){const last=Math.max(0,...layout.columns.map(c=>c.to));update({columns:[...layout.columns,col('ignore',last,last+30)]})}
   async function run(excludedLines=excluded, keepPreview=false){
     if(busy)return;
-    setBusy(true);setError('');setVerified(false);
+    setBusy(true);setError('');setVerified(false);setCorrection(null);
     if(!keepPreview){setPreview(null);setNovoPreview(null);setNovoDocument(null);}
     try{
       const pages=report.pages.map(({number,width,height,words})=>({number,width,height,words}));
@@ -80,8 +81,15 @@ export default function StatementReview({report,onOpenLedger,onOpenCategories}:{
   }
   function switchAccount(index:number){
     if(!novoDocument||!novoDocument.accounts[index])return;
-    setAccountIndex(index);setNovoPreview(novoDocument.accounts[index].result);
+    setCorrection(null);setAccountIndex(index);setNovoPreview(novoDocument.accounts[index].result);
     setPreview(novoDocument.accounts[index].result.preview);setVerified(false);setFilter('Movements');setPageIndex(0);
+  }
+  function beginCorrection(row:Row){setVerified(false);setCorrection({row,bookingDate:row.bookingDate||'',valueDate:row.valueDate||'',description:row.description,amount:row.amount===null?'':String(row.amount),balance:row.balanceAfter===null?'':String(row.balanceAfter),confirmed:false});}
+  async function submitCorrection(){
+    if(!correction?.confirmed||!novoDocument?.reviewToken||!novoDocument.accounts[accountIndex]||busy)return;
+    setBusy(true);setVerified(false);setError('');
+    try{const response=await fetch('/api/review/correct',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reviewToken:novoDocument.reviewToken,accountIndex:novoDocument.accounts[accountIndex].index,page:correction.row.page,line:correction.row.line,bookingDate:correction.bookingDate,valueDate:correction.valueDate||null,description:correction.description,amount:correction.amount,balance:correction.balance,confirmed:true})});const doc=await response.json();if(!response.ok)throw new Error(doc.error||'Correction was rejected.');setNovoDocument(doc);setNovoPreview(doc.accounts[accountIndex].result);setPreview(doc.accounts[accountIndex].result.preview);setCorrection(null);setFilter('Needs review');setPageIndex(0);}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   async function loadProfile(file:File|undefined){
     if(!file)return;
@@ -132,7 +140,7 @@ export default function StatementReview({report,onOpenLedger,onOpenCategories}:{
   const selectedAccount=novoDocument?.accounts[accountIndex];
   const accountExclusions=preview?.rows.filter(r=>r.status==="Excluded").map(r=>({page:r.page,line:r.line}))||[];
   const eligible=!!(!busy&&!error&&preview?.balance.status==='Matches'&&preview.reviewCount===0&&preview.pagesWithoutText===0&&preview.parsedCount>0&&(!novoPreview||novoPreview.totals.status==='Matches'||mode==='activo'&&novoPreview.totals.status==='Not printed'));
-  const ledgerEligible=eligible&&statementConfirmed&&!!novoDocument?.reviewToken&&!!novoPreview?.periodStart&&!!novoPreview?.periodEnd&&
+  const ledgerEligible=eligible&&!correction&&statementConfirmed&&!!novoDocument?.reviewToken&&!!novoPreview?.periodStart&&!!novoPreview?.periodEnd&&
     (mode==='novo'?novoPreview?.openingSource==='SALDO ANTERIOR'&&['SALDO CONTABILÍSTICO','SALDO FINAL'].includes(novoPreview?.closingSource||''):mode==='activo'?novoPreview?.openingSource==='SALDO INICIAL'&&novoPreview?.closingSource==='SALDO FINAL'&&novoPreview?.totals.status==='Not printed':novoPreview?.openingSource==='USER VERIFIED')&&
     preview?.balance.runningChecks===preview?.parsedCount&&preview?.balance.runningMismatches===0;
   const money=(n:number|null)=>n===null?'—':new Intl.NumberFormat('en-IE',{style:'currency',currency:preview?.currency||(mode==='novo'?'EUR':layout.currency)}).format(n);
@@ -218,7 +226,8 @@ export default function StatementReview({report,onOpenLedger,onOpenCategories}:{
      </div>}
      <div className="notice warning"><ul>{preview.warnings.map(w=><li key={w}>{w}</li>)}</ul></div>
      <div className="panel viewer"><div className="viewer-head"><div><h2>Extracted rows</h2><p>Review all source lines, including ignored ones. Check the detected layout or use manual mapping to resolve errors.</p></div><select aria-label="Filter preview rows" value={filter} onChange={e=>{setFilter(e.target.value);setPageIndex(0)}}>{['Movements','Needs review','Ignored','All lines'].map(f=><option key={f}>{f}</option>)}</select></div>
-     <div className="table-scroll parsed-table"><table><thead><tr><th>Source</th><th>Booking / value date</th><th>Description / raw line</th><th>Signed amount</th><th>Running balance</th><th>Review status</th><th>Action</th></tr></thead><tbody>{visible.map(r=><tr key={r.page+':'+r.line}><td>P{r.page} · L{r.line}{r.sourceLines.length>1&&<small> + {r.sourceLines.length-1} line(s)</small>}</td><td>{r.bookingDate||'—'}{r.valueDate&&<><br/><small>{r.valueDate}</small></>}</td><td><strong>{r.description}</strong><br/><code>{r.rawText}</code></td><td className={r.amount!==null&&r.amount>0?'positive':''}>{money(r.amount)}</td><td>{money(r.balanceAfter)}{r.runningCheck!=='Not checked'&&<small className={r.runningCheck==='Mismatch'?'negative':'positive'}> {r.runningCheck}</small>}</td><td><span className={'tiny-pill '+(r.status==='Review'||r.runningCheck==='Mismatch'?'review-pill':'')}>{r.status}</span>{r.issues.map(i=><small className="row-issue" key={i}>{i}</small>)}</td><td><RowReviewAction mode={mode} row={r} busy={busy} onResolve={toggleExclusion}/></td></tr>)}</tbody></table>{visible.length===0&&<div className="table-empty">No rows match this filter.</div>}</div>
+     {correction&&novoPreview?.canCorrectRows&&<section className="panel parser-panel"><div className="section-title"><h2>Correct P{correction.row.page} · L{correction.row.line}</h2><p>Compare the original PDF; enter exact signed amount and printed running balance. The source line remains unchanged.</p></div><code>{correction.row.rawText}</code><div className="config-grid">{(['bookingDate','valueDate','description','amount','balance'] as const).map(field=><label key={field}>{({bookingDate:'Booking date',valueDate:'Value date',description:'Description',amount:'Signed EUR amount',balance:'Printed balance'})[field]}<input type={field.endsWith('Date')?'date':'text'} value={correction[field]} disabled={busy} onChange={e=>setCorrection(c=>c?{...c,[field]:e.target.value,confirmed:false}:null)}/></label>)}</div><label className="checkbox"><input type="checkbox" checked={correction.confirmed} disabled={busy} onChange={e=>setCorrection(c=>c?{...c,confirmed:e.target.checked}:null)}/>I verified these values against the original PDF.</label><div className="actions"><button className="button primary" disabled={busy||!correction.confirmed||!correction.bookingDate||!correction.description.trim()||!correction.amount||!correction.balance} onClick={()=>void submitCorrection()}>Apply correction and recalculate</button><button className="button secondary" disabled={busy} onClick={()=>setCorrection(null)}>Cancel</button></div></section>}
+     <div className="table-scroll parsed-table"><table><thead><tr><th>Source</th><th>Booking / value date</th><th>Description / raw line</th><th>Signed amount</th><th>Running balance</th><th>Review status</th><th>Action</th></tr></thead><tbody>{visible.map(r=><tr key={r.page+':'+r.line}><td>P{r.page} · L{r.line}{r.sourceLines.length>1&&<small> + {r.sourceLines.length-1} line(s)</small>}</td><td>{r.bookingDate||'—'}{r.valueDate&&<><br/><small>{r.valueDate}</small></>}</td><td><strong>{r.description}</strong><br/><code>{r.rawText}</code></td><td className={r.amount!==null&&r.amount>0?'positive':''}>{money(r.amount)}</td><td>{money(r.balanceAfter)}{r.runningCheck!=='Not checked'&&<small className={r.runningCheck==='Mismatch'?'negative':'positive'}> {r.runningCheck}</small>}</td><td><span className={'tiny-pill '+(r.status==='Review'||r.runningCheck==='Mismatch'?'review-pill':'')}>{r.status}</span>{r.issues.map(i=><small className="row-issue" key={i}>{i}</small>)}</td><td><RowReviewAction mode={mode} row={r} busy={busy} onResolve={toggleExclusion}/>{novoPreview?.canCorrectRows&&novoDocument?.reviewToken&&(r.status==='Review'&&(r.bookingDate||r.valueDate||r.amount!==null||r.balanceAfter!==null)||r.status==='Parsed'&&(r.runningCheck==='Mismatch'||r.issues.some(i=>i.startsWith('Manually corrected against'))))&&<button className="button secondary" disabled={busy} onClick={()=>beginCorrection(r)}>Correct row</button>}</td></tr>)}</tbody></table>{visible.length===0&&<div className="table-empty">No rows match this filter.</div>}</div>
      <div className="page-controls"><span>{filtered.length} lines · {preview.ignoredCount} ignored · {preview.continuationCount} linked · {preview.excludedCount} excluded</span><button className="button secondary" disabled={pageIndex===0} onClick={()=>setPageIndex(i=>i-1)}>Previous</button><span>{pageIndex+1} / {Math.max(1,Math.ceil(filtered.length/pageSize))}</span><button className="button secondary" disabled={(pageIndex+1)*pageSize>=filtered.length} onClick={()=>setPageIndex(i=>i+1)}>Next</button></div>
      </div>
      <div className="panel parser-panel"><h3>3. Mark reviewed (optional)</h3><p>Only available when candidate rows parse, all pages contain text and balance checks match. {mode==='activo'?'ActivoBank requires the entire opening/running/page carry/final balance chain to reconcile; printed debit/credit totals are not available.':'Ledger import also requires independently verified debit and credit totals.'} Review every source line against the original PDF first. Marking reviewed does not import movements; use step 4 to save an account.</p><label className="checkbox merge-check"><input type="checkbox" disabled={!eligible} checked={verified} onChange={e=>setVerified(e.target.checked)}/>I checked the movements, signs, balance and ignored lines against the original.</label><button className="button primary" disabled={!eligible||!verified} onClick={()=>{if(window.confirm('Export a private reviewed draft? This contains financial data.'))download({kind:'finlab-reviewed-movement-draft',version:1,sourceHash:report.sha256,bank:preview.bank,currency:preview.currency,reviewedByUser:true,parser:mode,accountIndex:selectedAccount?.index,accountLabel:selectedAccount?.label,balance:preview.balance,printedTotals:novoPreview?.totals,excludedSourceLines:accountExclusions,movements:preview.rows.filter(r=>r.status==='Parsed').map(r=>({bookingDate:r.bookingDate,valueDate:r.valueDate,description:r.description,signedAmount:r.amount,currency:preview.currency,balanceAfter:r.balanceAfter,sourceLines:r.sourceLines}))},selectedAccount?'finlab-private-reviewed-account-'+selectedAccount.index+'.json':'finlab-private-reviewed-movements.json')}}>Export reviewed movement draft</button></div>

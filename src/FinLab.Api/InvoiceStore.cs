@@ -6,9 +6,13 @@ using Microsoft.Data.Sqlite;
 namespace FinLab.Api;
 
 public sealed record InvoiceCreateRequest(string SourceHash,string Supplier,string? Reference,DateOnly InvoiceDate,string Total,bool Confirmed);
-public sealed record InvoiceRecord(string Id,string Supplier,string Reference,string InvoiceDate,long TotalMinor,string? ImportId,int? Sequence,string? AccountName,string? BookingDate,string? Description);
+public sealed record InvoiceRecord(string Id,string Supplier,string Reference,string InvoiceDate,long TotalMinor,string? ImportId,int? Sequence,string? AccountName,string? BookingDate,string? Description,long PaidMinor=0,IReadOnlyList<InvoiceAllocation>? Allocations=null);
 public sealed record InvoicePage(IReadOnlyList<InvoiceRecord> Invoices,int Offset,bool More);
 public sealed record InvoiceLinkRequest(string InvoiceId,MovementKey Movement,bool Confirmed);
+public sealed record InvoiceAllocation(string ImportId,int Sequence,string AccountName,string BookingDate,string Description,long AllocatedMinor);
+public sealed record AllocationRequest(string InvoiceId,MovementKey Movement,string AmountMinor,bool Confirmed);
+public sealed record AllocationCandidate(FinanceMovement Movement,long AvailableMinor);
+public sealed record AllocationCandidates(string InvoiceId,long RemainingMinor,IReadOnlyList<AllocationCandidate> Payments,bool More);
 public sealed record InvoiceDraft(string? Supplier,string? InvoiceDate,string? Total,IReadOnlyList<string> TotalCandidates);
 public sealed record InvoiceCandidates(string InvoiceId,IReadOnlyList<FinanceMovement> Movements,bool More);
 
@@ -81,17 +85,23 @@ public sealed partial class InvoiceStore(LedgerStore ledger)
     public InvoicePage List(int offset=0)
     {
         if(offset<0||offset>10_000_000)throw new InspectionException("Invalid invoice page.");
-        using var c=ledger.Open();using var cmd=LedgerStore.Command(c,null,"""
-            SELECT v.id,v.supplier,v.reference,v.invoice_date,v.total_minor,l.import_id,l.sequence,a.name,m.booking_date,m.description
-            FROM ledger_invoices v LEFT JOIN ledger_invoice_links l ON l.invoice_id=v.id
-            LEFT JOIN ledger_movements m ON m.import_id=l.import_id AND m.sequence=l.sequence
-            LEFT JOIN ledger_imports i ON i.id=m.import_id LEFT JOIN ledger_accounts a ON a.id=i.account_id
-            ORDER BY v.invoice_date DESC,v.id LIMIT 51 OFFSET $offset
-            """,("$offset",offset));
-        using var r=cmd.ExecuteReader();var list=new List<InvoiceRecord>();
-        while(r.Read())list.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4),
-            r.IsDBNull(5)?null:r.GetString(5),r.IsDBNull(6)?null:r.GetInt32(6),r.IsDBNull(7)?null:r.GetString(7),r.IsDBNull(8)?null:r.GetString(8),r.IsDBNull(9)?null:r.GetString(9)));
-        return new(list.Take(50).ToArray(),offset,list.Count>50);
+        using var c=ledger.Open();using var tx=c.BeginTransaction();var list=new List<InvoiceRecord>();
+        using(var cmd=LedgerStore.Command(c,tx,"SELECT id,supplier,reference,invoice_date,total_minor FROM ledger_invoices ORDER BY invoice_date DESC,id LIMIT 51 OFFSET $offset",("$offset",offset)))
+        using(var r=cmd.ExecuteReader())while(r.Read())list.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4),null,null,null,null,null));
+        var result=new List<InvoiceRecord>();
+        foreach(var invoice in list.Take(50))
+        {
+            var allocations=new List<InvoiceAllocation>();
+            using(var cmd=LedgerStore.Command(c,tx,"""
+                SELECT l.import_id,l.sequence,a.name,m.booking_date,m.description,l.allocated_minor FROM ledger_invoice_links l
+                JOIN ledger_movements m ON m.import_id=l.import_id AND m.sequence=l.sequence
+                JOIN ledger_imports i ON i.id=m.import_id JOIN ledger_accounts a ON a.id=i.account_id
+                WHERE l.invoice_id=$id ORDER BY m.booking_date,l.import_id,l.sequence
+                """,("$id",invoice.Id)))
+            using(var r=cmd.ExecuteReader())while(r.Read())allocations.Add(new(r.GetString(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetInt64(5)));
+            var first=allocations.FirstOrDefault();result.Add(invoice with{ImportId=first?.ImportId,Sequence=first?.Sequence,AccountName=first?.AccountName,BookingDate=first?.BookingDate,Description=first?.Description,PaidMinor=allocations.Sum(x=>x.AllocatedMinor),Allocations=allocations});
+        }
+        tx.Commit();return new(result,offset,list.Count>50);
     }
     public InvoiceCandidates Candidates(string id)
     {
@@ -110,28 +120,62 @@ public sealed partial class InvoiceStore(LedgerStore ledger)
             r.IsDBNull(7)?null:r.GetString(7),null,null));
         return new(id,list.Take(50).ToArray(),list.Count>50);
     }
+    public AllocationCandidates PartialCandidates(string id,int offset=0)
+    {
+        CheckId(id);if(offset<0||offset>10_000_000)throw new InspectionException("Invalid payment page.");
+        using var c=ledger.Open();using var tx=c.BeginTransaction();
+        var remaining=Remaining(c,tx,id);var payments=new List<AllocationCandidate>();
+        if(remaining>0)
+        {
+            using var cmd=LedgerStore.Command(c,tx,"""
+                SELECT m.import_id,m.sequence,a.name,a.bank,m.booking_date,m.description,m.amount_minor,
+                  -m.amount_minor-COALESCE((SELECT SUM(l.allocated_minor) FROM ledger_invoice_links l WHERE l.import_id=m.import_id AND l.sequence=m.sequence),0) available
+                FROM ledger_movements m JOIN ledger_imports i ON i.id=m.import_id JOIN ledger_accounts a ON a.id=i.account_id
+                JOIN ledger_invoices v ON v.id=$id AND v.currency=a.currency
+                WHERE m.amount_minor<0 AND ABS(julianday(m.booking_date)-julianday(v.invoice_date))<=30
+                  AND NOT EXISTS(SELECT 1 FROM ledger_transfer_pairs t WHERE t.debit_import_id=m.import_id AND t.debit_sequence=m.sequence)
+                  AND NOT EXISTS(SELECT 1 FROM ledger_invoice_links l WHERE l.invoice_id=v.id AND l.import_id=m.import_id AND l.sequence=m.sequence)
+                  AND -m.amount_minor>COALESCE((SELECT SUM(l.allocated_minor) FROM ledger_invoice_links l WHERE l.import_id=m.import_id AND l.sequence=m.sequence),0)
+                ORDER BY CASE WHEN available=$remaining THEN 0 ELSE 1 END,ABS(julianday(m.booking_date)-julianday(v.invoice_date)),m.import_id,m.sequence LIMIT 51 OFFSET $offset
+                """,("$id",id),("$remaining",remaining),("$offset",offset));
+            using var r=cmd.ExecuteReader();while(r.Read())payments.Add(new(new(r.GetString(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetInt64(6),null,null,null),r.GetInt64(7)));
+        }
+        tx.Commit();return new(id,remaining,payments.Take(50).ToArray(),payments.Count>50);
+    }
+    private static long Remaining(SqliteConnection c,SqliteTransaction tx,string id)
+    {
+        using var cmd=LedgerStore.Command(c,tx,"SELECT total_minor-COALESCE((SELECT SUM(allocated_minor) FROM ledger_invoice_links WHERE invoice_id=$id),0) FROM ledger_invoices WHERE id=$id",("$id",id));
+        return cmd.ExecuteScalar() is long remaining?remaining:throw new InspectionException("Invoice no longer exists.");
+    }
     public void Link(InvoiceLinkRequest request)
     {
         if(!request.Confirmed)throw new InspectionException("Confirm that the invoice corresponds to this payment.");
-        CheckId(request.InvoiceId);using var c=ledger.Open();using var tx=c.BeginTransaction();
-        var m=FinanceStore.Load(c,tx,request.Movement);
-        if(m.TransferId is not null||m.AmountMinor>=0)throw new InspectionException("Select an unlinked outgoing payment, not a transfer.");
-        using(var cmd=LedgerStore.Command(c,tx,"SELECT import_id,sequence FROM ledger_invoice_links WHERE invoice_id=$id",("$id",request.InvoiceId)))
-        using(var r=cmd.ExecuteReader())
-        {
-            if(r.Read())
-            {
-                if(r.GetString(0)==m.ImportId&&r.GetInt32(1)==m.Sequence)return;
-                throw new InspectionException("Undo the existing invoice link first.");
-            }
-        }
-        using(var cmd=LedgerStore.Command(c,tx,"INSERT INTO ledger_invoice_links VALUES($invoice,$id,$seq)",("$invoice",request.InvoiceId),("$id",m.ImportId),("$seq",m.Sequence)))cmd.ExecuteNonQuery();
-        tx.Commit();
+        CheckId(request.InvoiceId);using var c=ledger.Open();using var tx=c.BeginTransaction();var m=FinanceStore.Load(c,tx,request.Movement);
+        if(m.AmountMinor>=0||m.TransferId is not null)throw new InspectionException("Select an outgoing payment, not a transfer.");
+        using(var check=LedgerStore.Command(c,tx,"SELECT allocated_minor FROM ledger_invoice_links WHERE invoice_id=$invoice AND import_id=$id AND sequence=$seq",("$invoice",request.InvoiceId),("$id",m.ImportId),("$seq",m.Sequence)))
+            if(check.ExecuteScalar() is long paid&&paid== -m.AmountMinor&&Remaining(c,tx,request.InvoiceId)==0)return;
+        if(m.InvoiceId is not null||Remaining(c,tx,request.InvoiceId)!= -m.AmountMinor)throw new InspectionException("Choose an unallocated equal payment or use partial allocation.");
+        InsertAllocation(c,tx,request.InvoiceId,m,-m.AmountMinor);tx.Commit();
+    }
+    public void Allocate(AllocationRequest request)
+    {
+        if(!request.Confirmed||!long.TryParse(request.AmountMinor,NumberStyles.None,CultureInfo.InvariantCulture,out long amount)||amount<=0)throw new InspectionException("Confirm a positive allocation in exact cents.");
+        CheckId(request.InvoiceId);using var c=ledger.Open();using var tx=c.BeginTransaction();var m=FinanceStore.Load(c,tx,request.Movement);
+        if(m.TransferId is not null||m.AmountMinor>=0)throw new InspectionException("Select an outgoing payment, not a transfer.");
+        using(var check=LedgerStore.Command(c,tx,"SELECT allocated_minor FROM ledger_invoice_links WHERE invoice_id=$invoice AND import_id=$id AND sequence=$seq",("$invoice",request.InvoiceId),("$id",m.ImportId),("$seq",m.Sequence)))
+            if(check.ExecuteScalar() is long paid){if(paid==amount)return;throw new InspectionException("Undo this invoice's allocations before changing a confirmed amount.");}
+        if(amount>Remaining(c,tx,request.InvoiceId))throw new InspectionException("Allocation exceeds the outstanding invoice balance.");
+        InsertAllocation(c,tx,request.InvoiceId,m,amount);tx.Commit();
+    }
+    private static void InsertAllocation(SqliteConnection c,SqliteTransaction tx,string invoiceId,FinanceMovement m,long amount)
+    {
+        try{using var cmd=LedgerStore.Command(c,tx,"INSERT INTO ledger_invoice_links VALUES($invoice,$id,$seq,$amount)",("$invoice",invoiceId),("$id",m.ImportId),("$seq",m.Sequence),("$amount",amount));cmd.ExecuteNonQuery();}
+        catch(SqliteException ex) when(ex.SqliteErrorCode==19){throw new InspectionException("Allocation exceeds the available payment or invoice balance, or the payment is outside the date window.");}
     }
     public bool Remove(string id,bool onlyLink)
     {
         CheckId(id);using var c=ledger.Open();using var tx=c.BeginTransaction();
         using var cmd=LedgerStore.Command(c,tx,onlyLink?"DELETE FROM ledger_invoice_links WHERE invoice_id=$id":"DELETE FROM ledger_invoices WHERE id=$id",("$id",id));
-        bool removed=cmd.ExecuteNonQuery()==1;tx.Commit();return removed;
+        bool removed=cmd.ExecuteNonQuery()>0;tx.Commit();return removed;
     }
 }

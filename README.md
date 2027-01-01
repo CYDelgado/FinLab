@@ -2,7 +2,7 @@
 
 **Local-first financial document processing and analysis.**
 
-FinLab converts heterogeneous PDF bank statements into a reviewed, reconciled transaction ledger, then helps classify spending and link internal transfers and invoices. Deterministic parsing and financial validation remain separate from optional local AI-assisted suggestions. This is a personal engineering project, currently in development (v0.2.6), not a hosted banking service.
+FinLab converts heterogeneous PDF bank statements into a reviewed, reconciled transaction ledger, then helps classify spending and link internal transfers and invoices. Deterministic parsing and financial validation remain separate from optional local AI-assisted suggestions. This is a personal engineering project, currently at **v1.0.0-rc.1** on the release-candidate branch, not a hosted banking service.
 
 ## FinLab in action
 
@@ -17,8 +17,10 @@ The fictional demonstration reconciles 12 transactions across four accounts, con
 - Require explicit review and reconciliation before importing EUR movements into a local SQLite ledger.
 - Suggest and confirm internal transfers without counting confirmed transfers as external spending.
 - Classify movements using deterministic merchant rules, 59 starter categories and user-defined categories. Optionally request a validated suggestion from a local Ollama model.
-- Review invoice metadata and match one invoice to one outgoing bank movement without double-counting spending.
-- Explore monthly cash flow and category totals using a React dashboard.
+- Review invoice metadata and allocate exact, partial or split EUR payments without double-counting spending.
+- Explore monthly and annual cash flow, category totals, statement coverage, recurring-payment suggestions and monthly category budgets.
+- Correct eligible unresolved movement drafts against the original PDF; recalculate and revalidate all balances and totals before import.
+- Create verified, offline SQLite snapshots and restore into a new local data directory.
 
 FinLab never relies on an AI model to calculate monetary amounts, enforce reconciliation or write an unapproved classification. No cloud account is required.
 
@@ -40,6 +42,10 @@ flowchart TD
 ```
 
 The solution is a modular monolith, not a distributed service: ASP.NET Core serves the React bundle on loopback and runs the domain workflows against local SQLite databases. Read the [architecture](docs/ARCHITECTURE.md) and [decision records](docs/adr/README.md) for boundaries, invariants and trade-offs.
+
+## Release candidate
+
+Follow the [1.0 acceptance checklist](docs/RELEASE_ACCEPTANCE.md) and [backup/restore guide](docs/BACKUP_RESTORE.md) before upgrading real data. Windows users can create a portable framework-dependent folder using `scripts/Publish-FinLab.ps1`; no Visual Studio or Node installation is needed to run the published application (the .NET 10 ASP.NET Core runtime is required). Stable 1.0 is gated on CI and local real-document acceptance; the candidate is not yet a stable release.
 
 ## Run locally
 
@@ -103,6 +109,7 @@ cd src/finlab-web
 npm run test:review-actions
 npm run test:category-review
 npm run test:category-catalog
+npm run test:planning
 npm run build
 cd ../..
 python scripts/check_repository_hygiene.py
@@ -110,7 +117,7 @@ python scripts/check_repository_hygiene.py
 
 The hygiene check inspects Git index contents and non-ignored untracked files. Before building a freshly extracted source package without Git, use `python scripts/check_repository_hygiene.py --all-files` instead.
 
-The backend suite contains 137 expected xUnit cases (78 facts and 59 inline theory cases). Independent SQLite and synthetic PDF checks can be run with Python 3 and Poppler; see [verification](docs/VERIFICATION.md). GitHub Actions is configured to run these checks, locked restores and builds when a repository is created. Windows backend and frontend verification and the core fictional workflow passed; see the [verification report](docs/VERIFICATION.md) for what was executed and what remains pending.
+The published v0.2.6 baseline had 137 successful xUnit cases. The candidate adds HTTP, migration/snapshot, correction, invoice-allocation and planning regressions. Use the current GitHub Actions results for the latest counts and pass/fail status. Independent SQLite and synthetic PDF checks run with Python 3 and Poppler; see [verification](docs/VERIFICATION.md) for historical results and the [release checklist](docs/RELEASE_ACCEPTANCE.md) for candidate acceptance.
 
 ## Repository layout
 
@@ -130,7 +137,7 @@ The backend suite contains 137 expected xUnit cases (78 facts and 59 inline theo
 - The service binds to localhost only; it has no authentication for other processes on the same host. SQLite is **not encrypted by FinLab**. Use private folders, OS access control and device encryption.
 - Source PDFs and extracted text are processed locally; the ledger stores approved movement data, while inspection history stores metadata including fingerprints. Treat databases, exports and real financial documents as private.
 - Supported layouts are limited and may change. OCR, correct arithmetic and matching balances alone do not prove that the extraction is complete or accurate. Always compare with the original statement before import.
-- Only reviewed EUR statements are accepted into the ledger. Generic mappings are single-account; multi-currency conversion, split invoices and pending transactions are out of scope.
+- Only reviewed EUR statements are accepted into the ledger. Generic mappings are single-account; multi-currency conversion, refund allocation and pending transactions are out of scope.
 - Automated categorisation is a suggestion unless a learned rule was explicitly authorised. Confirm genuine transfers and invoice links manually.
 - PDF parsing is not sandboxed. Do not feed untrusted files to FinLab.
 
