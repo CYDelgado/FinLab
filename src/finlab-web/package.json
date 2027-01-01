@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test:review-actions": "node scripts/check-review-actions.cjs",
     "test:category-review": "node scripts/check-category-review.cjs",
-    "test:category-catalog": "node scripts/check-category-catalog.cjs"
+    "test:category-catalog": "node scripts/check-category-catalog.cjs",
+    "test:planning": "node scripts/check-planning.cjs"
   },
   "keywords": [],
   "author": "",

@@ -109,6 +109,7 @@ cd src/finlab-web
 npm run test:review-actions
 npm run test:category-review
 npm run test:category-catalog
+npm run test:planning
 npm run build
 cd ../..
 python scripts/check_repository_hygiene.py
@@ -116,7 +117,7 @@ python scripts/check_repository_hygiene.py
 
 The hygiene check inspects Git index contents and non-ignored untracked files. Before building a freshly extracted source package without Git, use `python scripts/check_repository_hygiene.py --all-files` instead.
 
-The backend suite contains 137 expected xUnit cases (78 facts and 59 inline theory cases). Independent SQLite and synthetic PDF checks can be run with Python 3 and Poppler; see [verification](docs/VERIFICATION.md). GitHub Actions is configured to run these checks, locked restores and builds when a repository is created. Windows backend and frontend verification and the core fictional workflow passed; see the [verification report](docs/VERIFICATION.md) for what was executed and what remains pending.
+The published v0.2.6 baseline had 137 successful xUnit cases. The candidate adds HTTP, migration/snapshot, correction, invoice-allocation and planning regressions. Use the current GitHub Actions results for the latest counts and pass/fail status. Independent SQLite and synthetic PDF checks run with Python 3 and Poppler; see [verification](docs/VERIFICATION.md) for historical results and the [release checklist](docs/RELEASE_ACCEPTANCE.md) for candidate acceptance.
 
 ## Repository layout
 
@@ -136,7 +137,7 @@ The backend suite contains 137 expected xUnit cases (78 facts and 59 inline theo
 - The service binds to localhost only; it has no authentication for other processes on the same host. SQLite is **not encrypted by FinLab**. Use private folders, OS access control and device encryption.
 - Source PDFs and extracted text are processed locally; the ledger stores approved movement data, while inspection history stores metadata including fingerprints. Treat databases, exports and real financial documents as private.
 - Supported layouts are limited and may change. OCR, correct arithmetic and matching balances alone do not prove that the extraction is complete or accurate. Always compare with the original statement before import.
-- Only reviewed EUR statements are accepted into the ledger. Generic mappings are single-account; multi-currency conversion, split invoices and pending transactions are out of scope.
+- Only reviewed EUR statements are accepted into the ledger. Generic mappings are single-account; multi-currency conversion, refund allocation and pending transactions are out of scope.
 - Automated categorisation is a suggestion unless a learned rule was explicitly authorised. Confirm genuine transfers and invoice links manually.
 - PDF parsing is not sandboxed. Do not feed untrusted files to FinLab.
 

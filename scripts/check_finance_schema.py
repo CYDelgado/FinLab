@@ -28,7 +28,12 @@ db.executescript("BEGIN;"+migration+"COMMIT;")
 assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
 db.execute("PRAGMA legacy_alter_table=OFF");db.execute("PRAGMA foreign_keys=ON")
 db.executescript(schema);db.executescript(schema)
+db.execute("INSERT INTO ledger_invoices VALUES(?,?,?,?,?,?,?,?)",("legacy-inv","e"*64,"Fictional legacy","L1","2025-04-04",700,"EUR","2025-05-01"))
+db.execute("INSERT INTO ledger_invoice_links VALUES(?,?,?)",("legacy-inv","a",2))
+db.commit()
 db.executescript(sql("src/FinLab.Api/InvoiceAllocationSchema.cs","Migration"))
+assert db.execute("SELECT invoice_id,import_id,sequence,allocated_minor FROM ledger_invoice_links").fetchall()==[("legacy-inv","a",2,700)]
+db.execute("DELETE FROM ledger_invoices WHERE id='legacy-inv'")
 assert db.execute("SELECT id FROM ledger_transfer_pairs").fetchall()==[("old-link",)]
 account("c","ActivoBank");account("d","Revolut")
 row("c",1,12,-1200);row("d",1,13,1200);row("c",2,17,-900);row("d",2,20,8000);row("d",3,7,-1800)

@@ -82,8 +82,9 @@ public static class CategoryCatalog
         using(var check=LedgerStore.Command(c,tx,"""
             SELECT EXISTS(SELECT 1 FROM ledger_category_assignments WHERE category_id=$id)
                 OR EXISTS(SELECT 1 FROM ledger_merchant_rules WHERE category_id=$id)
+                OR EXISTS(SELECT 1 FROM ledger_budgets WHERE category_id=$id)
             """,("$id",id)))
-            if(Convert.ToInt32(check.ExecuteScalar())!=0)throw new InspectionException("This category is used by saved movements or remembered merchants. Reassign or clear those first.");
+            if(Convert.ToInt32(check.ExecuteScalar())!=0)throw new InspectionException("This category is used by saved movements, remembered merchants or budgets. Reassign or clear those first.");
         using(var cmd=LedgerStore.Command(c,tx,"DELETE FROM ledger_categories WHERE id=$id",("$id",id)))cmd.ExecuteNonQuery();
         tx.Commit();
     }

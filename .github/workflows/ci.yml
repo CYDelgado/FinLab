@@ -70,6 +70,7 @@ jobs:
       - run: npm run test:review-actions
       - run: npm run test:category-review
       - run: npm run test:category-catalog
+      - run: npm run test:planning
       - run: npm run build
       - name: Audit high and critical vulnerabilities
         run: npm audit --audit-level=high
