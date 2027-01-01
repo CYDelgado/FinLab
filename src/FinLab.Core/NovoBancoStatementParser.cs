@@ -12,7 +12,7 @@ public sealed record NovoBancoTotals(decimal? PrintedDebits, decimal? PrintedCre
 public sealed record NovoBancoPage(int Page, string Status, IReadOnlyList<ColumnMapping> Columns);
 public sealed record NovoBancoPreview(StatementPreview Preview, DateOnly? PeriodStart, DateOnly? PeriodEnd,
     int? StatementYear, string OpeningSource, string ClosingSource, NovoBancoTotals Totals,
-    IReadOnlyList<NovoBancoPage> PageLayouts, decimal? LastMovementBalance);
+    IReadOnlyList<NovoBancoPage> PageLayouts, decimal? LastMovementBalance, bool CanCorrectRows = false);
 
 /// <summary>Local parser for the observed Portuguese Novo Banco account-movement layout.
 /// Header geometry is inferred independently on every movement page. This is not a verified
@@ -366,6 +366,7 @@ public sealed partial class NovoBancoStatementParser
         var credits=parsed.Sum(r=>Math.Max(0,r.Amount!.Value));
         string totalsStatus=totalRows==0?"Not found":totalRows>1?"Ambiguous":!printedDebits.HasValue||!printedCredits.HasValue?"Incomplete":
             printedDebits.Value==debits&&printedCredits.Value==credits?"Matches":"Mismatch";
+        bool canCorrect=!forceMismatch&&!forceIncomplete&&tableSeen&&year.HasValue&&totalRows==1&&printedDebits.HasValue&&printedCredits.HasValue&&openingSource=="SALDO ANTERIOR"&&(closingSource is "SALDO CONTABILÍSTICO" or "SALDO FINAL")&&pages.All(p=>p.Page.Words.Count>0);
         if(totalsStatus=="Mismatch"){forceMismatch=true;warnings.Add("Printed TOTAL debits or credits do not match parsed movements.");}
         if(totalsStatus is "Not found" or "Ambiguous" or "Incomplete"){forceIncomplete=true;warnings.Add("Expected one TOTAL row with separate debit and credit sums. Verify the final page or use the configurable parser for a variant.");}
         if(!tableSeen)forceIncomplete=true;
@@ -377,7 +378,7 @@ public sealed partial class NovoBancoStatementParser
         var preview=PreviewReconciliation.Summarize("Novo Banco","EUR","ascending",rows,opening,closing,
             pages.Count(p=>p.Page.Words.Count==0),excludes.Count,warnings,forceMismatch,forceIncomplete);
         return new NovoBancoPreview(preview,periodStart,periodEnd,year,openingSource,closingSource,
-            new NovoBancoTotals(printedDebits,printedCredits,totalsStatus),layouts,parsed.LastOrDefault()?.BalanceAfter);
+            new NovoBancoTotals(printedDebits,printedCredits,totalsStatus),layouts,parsed.LastOrDefault()?.BalanceAfter,canCorrect);
     }
 
     private static Header? FindHeader(double width,IReadOnlyList<Line> lines) => FindHeaders(width,lines).FirstOrDefault();

@@ -136,6 +136,13 @@ internal static class InspectionEndpoints
             finally { gate.Release(); }
         });
 
+        app.MapPost("/api/review/correct",async (HttpRequest request,ReviewSession session,CancellationToken ct)=>
+        {
+            if(!request.HasJsonContentType())return Results.BadRequest(new{error="Expected a verified correction request."});
+            if(!await gate.WaitAsync(0,ct))return Results.Json(new{error="Another operation is running. Please retry."},statusCode:429);
+            try{var input=await request.ReadFromJsonAsync<CorrectMovementRequest>(cancellationToken:ct);if(input is null)return Results.BadRequest(new{error="Choose a source row to correct."});return Results.Ok(session.Correct(input));}
+            catch(InspectionException ex){return Results.BadRequest(new{error=ex.Message});}catch(Exception){return Results.BadRequest(new{error="Correction was not applied."});}finally{gate.Release();}
+        });
         app.MapDelete("/api/review", async (ReviewSession session, CancellationToken ct) =>
         {
             await gate.WaitAsync(ct);

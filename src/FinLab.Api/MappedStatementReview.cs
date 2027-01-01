@@ -22,7 +22,7 @@ public static class MappedStatementReview
         if(input.Layout.Order=="descending")preview=preview with{Rows=preview.Rows.Reverse().ToArray()};
         var totals=new NovoBancoTotals(debits,credits,debits==preview.Debits&&credits==preview.Credits?"Matches":"Mismatch");
         var result=new NovoBancoPreview(preview,input.PeriodStart,input.PeriodEnd,input.Layout.Year,
-            "USER VERIFIED","USER VERIFIED",totals,[],preview.Rows.LastOrDefault(r=>r.Status=="Parsed")?.BalanceAfter);
+            "USER VERIFIED","USER VERIFIED",totals,[],preview.Rows.LastOrDefault(r=>r.Status=="Parsed")?.BalanceAfter,preview.PagesWithoutText==0&&preview.Balance.Opening.HasValue&&preview.Balance.Closing.HasValue);
         return new([new NovoBancoAccount(1,"Mapped statement",result)],
             ["Manually mapped statement: verify all source lines, period, opening/closing balances and independent debit/credit totals. Each movement must have a checked running balance for import."]);
     }

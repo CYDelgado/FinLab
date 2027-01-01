@@ -137,6 +137,23 @@ public sealed class LedgerTests
     }
 
     [Fact]
+    public void CorrectedSourceRowRetainsRawTextAndRequiresFullReconciliation()
+    {
+        using var sandbox=new Sandbox();var report=Fixture();var doc=Preview(report);var account=doc.Accounts[0];var preview=account.Result.Preview;
+        var target=preview.Rows.Single(r=>r.Status=="Parsed"&&r.Amount<0);Assert.True(account.Result.CanCorrectRows);
+        var simulated=account with{Result=account.Result with{Preview=preview with{Rows=preview.Rows.Select(r=>r==target?r with{BookingDate=null,Status="Review"}:r).ToArray()}}};
+        var session=new ReviewSession();session.Remember(report);var token=session.Publish(report.Sha256,doc with{Accounts=[simulated]});
+        var request=new CorrectMovementRequest(token,account.Index,target.Page,target.Line,target.BookingDate!.Value,target.ValueDate,target.Description,"-15.00","225.00",true);
+        var wrong=session.Correct(request with{Amount="-14.00"});Assert.Equal("Mismatch",wrong.Accounts[0].Result.Preview.Balance.Status);
+        Assert.Throws<InspectionException>(()=>sandbox.Store.Import(report.Sha256,wrong.Accounts[0],"Demo"));
+        Assert.Throws<InspectionException>(()=>session.Correct(request));
+        var fixedDoc=session.Correct(request with{ReviewToken=wrong.ReviewToken});var corrected=fixedDoc.Accounts[0];
+        Assert.Equal("Matches",corrected.Result.Preview.Balance.Status);Assert.Equal("Matches",corrected.Result.Totals.Status);
+        var row=corrected.Result.Preview.Rows.Single(r=>r.Page==target.Page&&r.Line==target.Line);Assert.Equal(target.RawText,row.RawText);
+        Assert.Equal(target.SourceLines,row.SourceLines);Assert.Contains(StatementCorrection.CorrectionNote,row.Issues);
+        Assert.Equal(2,sandbox.Store.Import(report.Sha256,corrected,"Demo").MovementCount);
+    }
+    [Fact]
     public void ReviewTokenOnlyReferencesCurrentServerInspectionAndPreview()
     {
         var session=new ReviewSession();var report=Fixture();var doc=Preview(report);
